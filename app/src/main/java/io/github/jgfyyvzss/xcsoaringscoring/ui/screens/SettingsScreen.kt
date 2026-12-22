@@ -37,6 +37,9 @@ fun SettingsScreen(
     onToggleDownloadAllAlternates: (Boolean) -> Unit,
     onToggleFolder: (TargetFolder) -> Unit,
     onChooseMediaFolder: () -> Unit,
+    onToggleSaveCup: (Boolean) -> Unit,
+    onToggleSaveXctsk: (Boolean) -> Unit,
+    onChooseExportFolder: () -> Unit,
     onSaveEntryAddress: (String) -> Unit,
     onSaveExpertKeys: (String, String) -> Unit,
     onStartDustDevilSignIn: () -> Unit,
@@ -82,6 +85,14 @@ fun SettingsScreen(
             HorizontalDivider()
 
             MediaFolderAccessSetting(state, onChooseMediaFolder)
+            HorizontalDivider()
+
+            TaskExportSetting(
+                state = state,
+                onToggleSaveCup = onToggleSaveCup,
+                onToggleSaveXctsk = onToggleSaveXctsk,
+                onChooseExportFolder = onChooseExportFolder
+            )
             HorizontalDivider()
 
             DustDevilSignInSetting(

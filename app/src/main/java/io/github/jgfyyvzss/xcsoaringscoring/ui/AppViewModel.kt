@@ -17,6 +17,7 @@ import io.github.jgfyyvzss.xcsoaringscoring.api.UploadResult
 import io.github.jgfyyvzss.xcsoaringscoring.data.DownloadedTaskVariant
 import io.github.jgfyyvzss.xcsoaringscoring.data.LastDownloadedTaskGroup
 import io.github.jgfyyvzss.xcsoaringscoring.data.SettingsRepository
+import io.github.jgfyyvzss.xcsoaringscoring.storage.ExportFolderStore
 import io.github.jgfyyvzss.xcsoaringscoring.storage.IgcFile
 import io.github.jgfyyvzss.xcsoaringscoring.storage.XcsoarFolderStore
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +83,13 @@ data class AppUiState(
     // dismissed it - see docs/FEATURE-first-run-help.md.
     val hasSeenFirstRunHelp: Boolean = true,
 
+    // --- .cup / .xctsk export (see docs/FEATURE-cup-xctsk-export.md) ---
+    // Independent of targetFolders/mediaTreeUri - works on a device with no
+    // XCSoar installed at all, exporting only to exportFolderUri.
+    val saveCupEnabled: Boolean = false,
+    val saveXctskEnabled: Boolean = false,
+    val exportFolderUri: Uri? = null,
+
     // --- Flight upload ---
     val uploadApiKey: String = "",
     val entryAddress: String = "",
@@ -123,6 +131,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val lastDownloadedTaskGroup = settings.lastDownloadedTaskGroup.first()
             val downloadAllAlternates = settings.downloadAllAlternates.first()
             val hasSeenFirstRunHelp = settings.hasSeenFirstRunHelp.first()
+            val saveCupEnabled = settings.saveCupEnabled.first()
+            val saveXctskEnabled = settings.saveXctskEnabled.first()
+            val exportFolderUriString = settings.exportFolderUri.first()
             _uiState.value = _uiState.value.copy(
                 apiKey = effectiveKey,
                 personalKeyOverride = savedKey,
@@ -132,6 +143,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 lastDownloadedTaskGroup = lastDownloadedTaskGroup,
                 downloadAllAlternates = downloadAllAlternates,
                 hasSeenFirstRunHelp = hasSeenFirstRunHelp,
+                saveCupEnabled = saveCupEnabled,
+                saveXctskEnabled = saveXctskEnabled,
+                exportFolderUri = exportFolderUriString?.let(Uri::parse),
                 dustDevilPilot = dustDevilSession?.pilot,
                 dustDevilEntries = dustDevilSession?.entries ?: emptyList(),
                 dustDevilSelectedLocalPart = dustDevilSelectedLocalPart
@@ -304,6 +318,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- .cup / .xctsk export (see docs/FEATURE-cup-xctsk-export.md) ---
+
+    /** Call after ACTION_OPEN_DOCUMENT_TREE returns a uri for the export folder. */
+    fun onExportFolderChosen(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        resolver.takePersistableUriPermission(
+            uri,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        _uiState.value = _uiState.value.copy(exportFolderUri = uri)
+        viewModelScope.launch { settings.setExportFolderUri(uri.toString()) }
+    }
+
+    fun setSaveCupEnabled(value: Boolean) {
+        _uiState.value = _uiState.value.copy(saveCupEnabled = value)
+        viewModelScope.launch { settings.setSaveCupEnabled(value) }
+    }
+
+    fun setSaveXctskEnabled(value: Boolean) {
+        _uiState.value = _uiState.value.copy(saveXctskEnabled = value)
+        viewModelScope.launch { settings.setSaveXctskEnabled(value) }
+    }
+
     // --- Download ---
 
     /**
@@ -321,15 +359,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val selectedFolders = state.targetFolders.filter { it.selected }
         val contest = state.selectedContest
         val contestClass = state.selectedClass
+        val exportEnabled = state.saveCupEnabled || state.saveXctskEnabled
         if (key.isBlank()) {
             _uiState.value = state.copy(statusMessage = "Add an API key in Settings first.")
             return
         }
-        if (selectedFolders.isEmpty()) {
-            _uiState.value = state.copy(statusMessage = "Choose at least one XCSoar folder first.")
+        // The only true hard stop: nothing configured to receive anything at all. A
+        // device with no XCSoar installed is an intentionally supported case - it
+        // proceeds below as long as .cup/.xctsk export is on (see
+        // docs/FEATURE-cup-xctsk-export.md) - don't reintroduce a flat XCSoar-folder
+        // requirement here.
+        if (selectedFolders.isEmpty() && !exportEnabled) {
+            _uiState.value = state.copy(
+                statusMessage = "Choose at least one XCSoar folder, or turn on .cup/.xctsk export in Settings."
+            )
             return
         }
         if (contest == null || contestClass == null) return
+
+        val exportFolder = state.exportFolderUri?.let { DocumentFile.fromTreeUri(getApplication(), it) }
+        // Export is on but no folder chosen yet - don't block the XCSoar download
+        // over an unrelated half-configured setting, just skip export and say so.
+        val exportFolderMissing = exportEnabled && exportFolder == null
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(downloadingGroupKey = group.key, statusMessage = null)
@@ -342,11 +393,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
             val downloadedVariants = mutableListOf<DownloadedTaskVariant>()
             var failureMessage: String? = null
+            var exportedCupCount = 0
+            var exportedXctskCount = 0
 
             toDownload.forEach { task ->
-                val result = downloadAndWriteVariant(task, selectedFolders, key)
+                val result = downloadAndWriteVariant(
+                    task = task,
+                    selectedFolders = selectedFolders,
+                    exportFolder = if (exportFolderMissing) null else exportFolder,
+                    saveCup = state.saveCupEnabled,
+                    saveXctsk = state.saveXctskEnabled,
+                    apiKey = key
+                )
                 result.variant?.let { downloadedVariants += it }
                 result.failureMessage?.let { failureMessage = it }
+                if (result.exportedCup) exportedCupCount++
+                if (result.exportedXctsk) exportedXctskCount++
             }
 
             if (downloadedVariants.isNotEmpty()) {
@@ -366,48 +428,108 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
             val activeCount = downloadedVariants.count { it.wasOfficialAtDownload }
             val alternateCount = downloadedVariants.size - activeCount
-            val baseMessage =
-                "Downloaded $activeCount active task, $alternateCount alternates into ${selectedFolders.size} folder(s)."
+            val messageParts = mutableListOf<String>()
+            if (selectedFolders.isNotEmpty()) {
+                messageParts += "Downloaded $activeCount active task, $alternateCount alternates " +
+                    "into ${selectedFolders.size} folder(s)."
+            }
+            if (exportFolderMissing) {
+                messageParts += ".cup/.xctsk export skipped - choose a folder in Settings."
+            } else if (exportEnabled) {
+                val exportParts = mutableListOf<String>()
+                if (state.saveCupEnabled) exportParts += "$exportedCupCount .cup"
+                if (state.saveXctskEnabled) exportParts += "$exportedXctskCount .xctsk"
+                messageParts += "Exported ${exportParts.joinToString(", ")} file(s)."
+            }
+            if (failureMessage != null) {
+                messageParts += "Some downloads failed: $failureMessage"
+            }
+
             _uiState.value = _uiState.value.copy(
                 downloadingGroupKey = null,
-                statusMessage = if (failureMessage != null) "$baseMessage Some downloads failed: $failureMessage" else baseMessage
+                statusMessage = messageParts.joinToString(" ")
             )
         }
     }
 
-    private class VariantWriteResult(val variant: DownloadedTaskVariant?, val failureMessage: String?)
+    private class VariantWriteResult(
+        val variant: DownloadedTaskVariant?,
+        val exportedCup: Boolean,
+        val exportedXctsk: Boolean,
+        val failureMessage: String?
+    )
 
     /**
-     * Downloads one task's file and writes it under its retained server filename to
-     * every ticked folder; additionally writes to `default.tsk` if it's the official
-     * task. A variant only counts as saved if at least one folder write actually
-     * succeeded - never record something as downloaded that never reached disk.
+     * Downloads one task's `.tsk` file and writes it under its retained server
+     * filename to every ticked folder; additionally writes to `default.tsk` if it's
+     * the official task. A variant only counts as saved if at least one folder write
+     * actually succeeded - never record something as downloaded that never reached
+     * disk. Skipped entirely when [selectedFolders] is empty (a device with no
+     * XCSoar installed, relying solely on `.cup`/`.xctsk` export below) - nothing to
+     * write it into, and no point fetching bytes nobody will receive.
+     *
+     * Independently of the above, exports `.cup`/`.xctsk` into [exportFolder] when
+     * [saveCup]/[saveXctsk] are on - see docs/FEATURE-cup-xctsk-export.md.
+     * Deliberately not gated on [selectedFolders] being non-empty: this independence
+     * is what makes an export-only (no XCSoar) device work.
      */
     private suspend fun downloadAndWriteVariant(
         task: TaskRow,
         selectedFolders: List<TargetFolder>,
+        exportFolder: DocumentFile?,
+        saveCup: Boolean,
+        saveXctsk: Boolean,
         apiKey: String
     ): VariantWriteResult {
-        return when (val result = api.downloadTaskFile(task.files.xcsoarTsk, apiKey)) {
-            is ApiResult.Success -> {
-                val fileName = taskFileName(result.data.fileName, task.taskId)
-                var okCount = 0
-                selectedFolders.forEach { folder ->
-                    val savedNamed = XcsoarFolderStore.writeTaskFile(
-                        getApplication(), folder.doc, fileName, result.data.bytes
-                    )
-                    if (task.isOfficialTask) {
-                        XcsoarFolderStore.writeTaskFile(getApplication(), folder.doc, "default.tsk", result.data.bytes)
+        var variant: DownloadedTaskVariant? = null
+        var failureMessage: String? = null
+
+        if (selectedFolders.isNotEmpty()) {
+            when (val result = api.downloadTaskFile(task.files.xcsoarTsk, apiKey)) {
+                is ApiResult.Success -> {
+                    val fileName = taskFileName(result.data.fileName, task.taskId)
+                    var okCount = 0
+                    selectedFolders.forEach { folder ->
+                        val savedNamed = XcsoarFolderStore.writeTaskFile(
+                            getApplication(), folder.doc, fileName, result.data.bytes
+                        )
+                        if (task.isOfficialTask) {
+                            XcsoarFolderStore.writeTaskFile(getApplication(), folder.doc, "default.tsk", result.data.bytes)
+                        }
+                        if (savedNamed) okCount++
                     }
-                    if (savedNamed) okCount++
+                    if (okCount > 0) variant = DownloadedTaskVariant(task.taskId, fileName, task.isOfficialTask)
                 }
-                VariantWriteResult(
-                    variant = if (okCount > 0) DownloadedTaskVariant(task.taskId, fileName, task.isOfficialTask) else null,
-                    failureMessage = null
-                )
+                is ApiResult.Failure -> failureMessage = describeError(result)
             }
-            is ApiResult.Failure -> VariantWriteResult(variant = null, failureMessage = describeError(result))
         }
+
+        val exportedCup = saveCup && exportFolder != null &&
+            exportVariantFile(task.files.seeyouCup, task.taskId, exportFolder, apiKey)
+        val exportedXctsk = saveXctsk && exportFolder != null &&
+            exportVariantFile(task.files.xctsk, task.taskId, exportFolder, apiKey)
+
+        return VariantWriteResult(variant, exportedCup, exportedXctsk, failureMessage)
+    }
+
+    /**
+     * Shared by the `.cup`/`.xctsk` export step in [downloadAndWriteVariant] - same
+     * download+name+write shape either way, just a different source [url]. Reuses
+     * `taskFileName()` unmodified: it just finds the last `.` in whatever filename
+     * the server returns and inserts the taskId stub before it, so it works for
+     * these extensions exactly as it already does for `.tsk`.
+     */
+    private suspend fun exportVariantFile(
+        url: String,
+        taskId: String,
+        exportFolder: DocumentFile,
+        apiKey: String
+    ): Boolean = when (val result = api.downloadTaskFile(url, apiKey)) {
+        is ApiResult.Success -> {
+            val fileName = taskFileName(result.data.fileName, taskId)
+            ExportFolderStore.writeFile(getApplication(), exportFolder, fileName, result.data.bytes)
+        }
+        is ApiResult.Failure -> false
     }
 
     /**
@@ -505,7 +627,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(checkingForUpdate = true)
-            val result = downloadAndWriteVariant(task, selectedFolders, key)
+            // No .cup/.xctsk export here - this flow is specifically about refreshing
+            // the official task already on XCSoar's disk, not a fresh drill-down
+            // download (see downloadTaskGroup() for that).
+            val result = downloadAndWriteVariant(
+                task = task,
+                selectedFolders = selectedFolders,
+                exportFolder = null,
+                saveCup = false,
+                saveXctsk = false,
+                apiKey = key
+            )
             if (result.variant != null) {
                 val updatedGroup = group.copy(
                     variants = group.variants.filterNot { it.taskId == result.variant.taskId } + result.variant,

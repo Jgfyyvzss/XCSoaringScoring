@@ -82,10 +82,18 @@ wrapper actually invokes Gradle 8.7 first (see Gotchas).
    rather than creating a new one.
 
 4. **`DocumentFile.findFile()` can silently miss existing files/folders** on
-   some devices/providers. Once a target file/folder is resolved, its URI gets
-   cached (`fileUriCache` in `XcsoarFolderStore`) and reused directly rather
-   than re-searching on every write - re-searching every time previously
-   caused duplicate `Tasks (1)`, `Tasks (2)` ... folders to appear.
+   some devices/providers - avoid it for existence checks. Once a target
+   file/folder is resolved, its URI gets cached (`fileUriCache` in
+   `XcsoarFolderStore`) and reused directly rather than re-searching on every
+   write within the same app process - re-searching every time previously
+   caused duplicate `Tasks (1)`, `Tasks (2)` ... folders to appear. The cache
+   is in-memory only (cleared on app restart); when it falls back to a fresh
+   search, that fallback uses `listFiles()` + a manual name match, not
+   `findFile()` - a `findFile()` miss there used to make `default.tsk`
+   silently become `default(1).tsk` on the next write after a restart, fixed
+   2026-12-22 (see `docs/FEATURE-cup-xctsk-export.md`). `ExportFolderStore`
+   uses the same corrected `listFiles()` pattern from the start - don't
+   reintroduce `findFile()` in either file, or in any new SAF write path.
 
 5. **The live SoaringScoring API requires a key on every endpoint**, including
    `/contests` and `/classes`, despite the docs describing those as needing no
@@ -223,6 +231,21 @@ wrapper actually invokes Gradle 8.7 first (see Gotchas).
     things live" ASCII paths use `/`-separated package paths, not
     dotted ones - a dot-only find/replace across the repo will silently miss
     them.
+
+19. **A device with no XCSoar installed at all is an intentionally supported
+    configuration - don't "simplify" the download gate back to requiring an
+    XCSoar folder.** See `docs/FEATURE-cup-xctsk-export.md`. `.cup`/`.xctsk`
+    export (`saveCupEnabled`/`saveXctskEnabled` + `exportFolderUri`,
+    `TaskExportSetting` in `FolderPicker.kt`) is a second, completely
+    independent SAF grant from `Android/media` - a pilot using the app
+    purely to export task files for another tool never needs to grant
+    Android/media access or have any XCSoar folder ticked.
+    `downloadTaskGroup()`'s only hard stop is when *neither* an XCSoar
+    folder nor export is configured; `downloadAndWriteVariant()` skips the
+    `.tsk`-to-XCSoar step entirely when `selectedFolders` is empty rather
+    than erroring. Correspondingly, `LastDownloadedTaskGroup`/"Check for
+    updated task" never populates for an export-only pilot - that's correct
+    (nothing on XCSoar's disk to check against), not a bug to fix.
 
 ## Conventions
 

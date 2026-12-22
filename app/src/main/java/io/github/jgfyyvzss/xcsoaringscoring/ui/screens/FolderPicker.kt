@@ -87,3 +87,53 @@ fun TargetFolderCheckboxes(
         }
     }
 }
+
+/**
+ * Export each downloaded task as a SeeYou `.cup` / XCTrack `.xctsk` file into a
+ * separate, pilot-chosen folder - see docs/FEATURE-cup-xctsk-export.md. Deliberately
+ * independent of `Android/media access`/`Save to` above: this works even on a
+ * device with no XCSoar installed at all, since it writes nowhere near XCSoar's
+ * own folders - its own grant, its own toggles.
+ */
+@Composable
+fun TaskExportSetting(
+    state: AppUiState,
+    onToggleSaveCup: (Boolean) -> Unit,
+    onToggleSaveXctsk: (Boolean) -> Unit,
+    onChooseExportFolder: () -> Unit
+) {
+    Column(Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Folder, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Export .cup / .xctsk", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "For viewing in WeGlide/SkySight, or loading onto another nav device - " +
+                "works whether or not XCSoar is installed on this device.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Save .cup (SeeYou)", modifier = Modifier.weight(1f))
+            Switch(checked = state.saveCupEnabled, onCheckedChange = onToggleSaveCup)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Save .xctsk (XCTrack)", modifier = Modifier.weight(1f))
+            Switch(checked = state.saveXctskEnabled, onCheckedChange = onToggleSaveXctsk)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (state.exportFolderUri == null) "No export folder chosen yet (defaults to Downloads)."
+                else "Export folder set.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onChooseExportFolder) {
+                Text(if (state.exportFolderUri == null) "Choose folder" else "Change")
+            }
+        }
+    }
+}

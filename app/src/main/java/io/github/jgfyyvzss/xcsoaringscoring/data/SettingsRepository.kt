@@ -54,6 +54,9 @@ class SettingsRepository(private val context: Context) {
         val LAST_DOWNLOADED_TASK_GROUP_JSON = stringPreferencesKey("last_downloaded_task_group_json")
         val DOWNLOAD_ALL_ALTERNATES = booleanPreferencesKey("download_all_alternates")
         val HAS_SEEN_FIRST_RUN_HELP = booleanPreferencesKey("has_seen_first_run_help")
+        val SAVE_CUP_ENABLED = booleanPreferencesKey("save_cup_enabled")
+        val SAVE_XCTSK_ENABLED = booleanPreferencesKey("save_xctsk_enabled")
+        val EXPORT_FOLDER_URI = stringPreferencesKey("export_folder_uri")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -107,6 +110,21 @@ class SettingsRepository(private val context: Context) {
      */
     val hasSeenFirstRunHelp: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.HAS_SEEN_FIRST_RUN_HELP] ?: false }
+
+    /**
+     * Whether to also export each downloaded task as a SeeYou `.cup` / XCTrack
+     * `.xctsk` file into `exportFolderUri` - see docs/FEATURE-cup-xctsk-export.md.
+     * Both default `false` (opt-in); independent of each other and of whether
+     * any XCSoar folder is selected, so this works on a device with no XCSoar
+     * installed at all.
+     */
+    val saveCupEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.SAVE_CUP_ENABLED] ?: false }
+    val saveXctskEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.SAVE_XCTSK_ENABLED] ?: false }
+
+    /** Shared destination for both `.cup` and `.xctsk` exports above. */
+    val exportFolderUri: Flow<String?> = context.dataStore.data.map { it[Keys.EXPORT_FOLDER_URI] }
 
     suspend fun setApiKey(value: String) {
         context.dataStore.edit { it[Keys.API_KEY] = value }
@@ -165,5 +183,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setHasSeenFirstRunHelp(value: Boolean) {
         context.dataStore.edit { it[Keys.HAS_SEEN_FIRST_RUN_HELP] = value }
+    }
+
+    suspend fun setSaveCupEnabled(value: Boolean) {
+        context.dataStore.edit { it[Keys.SAVE_CUP_ENABLED] = value }
+    }
+
+    suspend fun setSaveXctskEnabled(value: Boolean) {
+        context.dataStore.edit { it[Keys.SAVE_XCTSK_ENABLED] = value }
+    }
+
+    suspend fun setExportFolderUri(uri: String) {
+        context.dataStore.edit { it[Keys.EXPORT_FOLDER_URI] = uri }
     }
 }
