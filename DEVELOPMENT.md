@@ -208,6 +208,34 @@ no ads, no trackers, no Google Play Services, every dependency is Apache 2.0
   Android's own system-UI confirm button, since there's no in-app icon to
   reuse there and inventing one risks mismatching what a given device
   actually shows.
+- **`.cup`/`.xctsk` task export (`AllTaskFormats` branch)** - full spec in
+  `docs/FEATURE-cup-xctsk-export.md`. Every `TaskRow` already carries
+  sibling URLs for SeeYou `.cup` and XCTrack/Oudie N `.xctsk`, resolved
+  server-side per-`taskId` same as the existing `.tsk` - confirmed via the
+  SoaringScoring dev's own endpoint docs, not assumed. Two independent
+  Settings toggles (`saveCupEnabled`/`saveXctskEnabled`) write into one
+  shared, pilot-chosen SAF folder (`exportFolderUri`, hinted at Downloads,
+  fully browsable - `TaskExportSetting` in `FolderPicker.kt`), completely
+  separate from the `Android/media` grant. Deliberately works on a device
+  with **no XCSoar installed at all** - `downloadTaskGroup()`'s gate only
+  blocks when neither an XCSoar folder nor export is configured; an
+  export-only pilot skips the `.tsk`-to-XCSoar step entirely (and
+  correspondingly never populates `LastDownloadedTaskGroup`/the Check
+  card - nothing on XCSoar's disk to check against, which is expected, not
+  a bug). New `storage/ExportFolderStore.kt` handles the actual write,
+  deliberately kept separate from `XcsoarFolderStore` (no `tasks`/`waypoints`
+  subfolder logic applies to an arbitrary export folder). Filenames reuse
+  `taskFileName()` unmodified - it already works generically off whatever
+  extension the server returns.
+
+  Rolled into the same change: the `default.tsk` reliability fix (see
+  CLAUDE.md gotcha 4) - `XcsoarFolderStore.resolveTargetFile()`'s fallback
+  lookup switched from `DocumentFile.findFile()` (known to silently miss
+  existing documents on some devices/providers) to the same
+  `listFiles()`-based manual match already used reliably elsewhere in that
+  file, fixing `default.tsk` occasionally becoming `default(1).tsk` across
+  app restarts. `ExportFolderStore` uses the corrected pattern from the
+  start.
 
 ## DustDevil.cloud sign-in (in progress - `OAuth` branch)
 

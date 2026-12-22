@@ -14,9 +14,11 @@ import androidx.documentfile.provider.DocumentFile
 object XcsoarFolderStore {
 
     // Cache of (parent folder uri, filename) -> resolved file uri. Once we've found or
-    // created the target file, every later write reuses this directly instead of
-    // re-searching via findFile() each time - that search has been observed to
-    // occasionally miss an existing document on some devices/providers.
+    // created the target file, every later write within this app process reuses this
+    // directly instead of re-searching each time. In-memory only - cleared on app
+    // restart, at which point resolveTargetFile() falls back to listFiles() (not
+    // findFile(), which has been observed to occasionally miss an existing document
+    // on some devices/providers).
     private val fileUriCache = mutableMapOf<Pair<Uri, String>, Uri>()
 
     /**
@@ -146,7 +148,12 @@ object XcsoarFolderStore {
         }
 
         val writeDir = resolveSubfolderOrRoot(xcsoarFolder, preferredSubfolderName)
-        val existing = writeDir.findFile(filename)
+        // listFiles() + manual match, not findFile() - the latter can silently miss
+        // an existing document on some devices/providers (gotcha 4 above). A miss here
+        // used to fall through to createFile(), which auto-renames on a collision it
+        // was never told about - the actual cause of default.tsk becoming default(1).tsk
+        // across app restarts, once fileUriCache (the fast path above) was empty again.
+        val existing = writeDir.listFiles().firstOrNull { it.isFile && it.name.equals(filename, ignoreCase = true) }
         val resolved = existing ?: writeDir.createFile("application/octet-stream", filename)
         resolved?.let { fileUriCache[cacheKey] = it.uri }
         return resolved

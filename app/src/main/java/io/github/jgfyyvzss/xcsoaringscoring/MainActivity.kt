@@ -3,6 +3,7 @@ package io.github.jgfyyvzss.xcsoaringscoring
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,6 +95,19 @@ private fun AppNavHost(viewModel: AppViewModel, onStartDustDevilSignIn: (String)
         }
     }
 
+    // Persisted destination for .cup/.xctsk export (see docs/FEATURE-cup-xctsk-export.md)
+    // - a separate grant from Android/media, independent of XCSoar being installed at
+    // all. Hinted at Downloads as a starting point, not a hard destination - the pilot
+    // can browse elsewhere; best-effort on stock/AOSP DocumentsUI, some OEM pickers may
+    // ignore the hint and just open their own default location.
+    val exportFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onExportFolderChosen(uri)
+        }
+    }
+
     NavHost(navController = navController, startDestination = "contests") {
         composable("contests") {
             ContestListScreen(
@@ -143,6 +157,13 @@ private fun AppNavHost(viewModel: AppViewModel, onStartDustDevilSignIn: (String)
                 onChooseMediaFolder = {
                     // Point the system picker at Android/media as a starting hint.
                     mediaTreePicker.launch(null)
+                },
+                onToggleSaveCup = { viewModel.setSaveCupEnabled(it) },
+                onToggleSaveXctsk = { viewModel.setSaveXctskEnabled(it) },
+                onChooseExportFolder = {
+                    exportFolderPicker.launch(
+                        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+                    )
                 },
                 onSaveEntryAddress = {
                     viewModel.saveEntryAddress(it)
