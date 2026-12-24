@@ -1,6 +1,6 @@
 # Installing XCSoaringScoring on Android
 
-SoarLog is not on Google Play, so Android asks you to allow apps from unverified developers. You do this once per phone. It includes a 24-hour wait, so **start the day before you need the app**.
+XCSoaringScoring is not on Google Play, so Android asks you to allow apps from unverified developers. You do this once per phone. It includes a 24-hour wait, so **start the day before you need the app**.
 
 Menu names can vary a little between phone brands.
 
@@ -12,7 +12,7 @@ Menu names can vary a little between phone brands.
 4. Wait 24 hours.
 5. Go back to the same setting and confirm with your fingerprint, face or PIN. Choose **Indefinitely** or **7 Days**. If you choose 7 days, later updates may be blocked until you repeat the process.
 
-## Part 2: Install SoarLog
+## Part 2: Install XCSoaringScoring
 
 1. On the phone, open [the XCSoaringScoring releases page](https://github.com/Jgfyyvzss/XCSoaringScoring/releases/latest) and download the file ending in `-release.apk`.
 2. Open the file. If asked, allow your browser to install apps.
@@ -25,6 +25,6 @@ Menu names can vary a little between phone brands.
 
 ## Stay safe
 
-This setting allows any unverified app, not just SoarLog. Only install apps you trust, and never change it because a caller or message told you to.
+This setting allows any unverified app, not just XCSoaringScoring. Only install apps you trust, and never change it because a caller or message told you to.
 
 Google's own instructions: [Allow app installs from unverified developers](https://support.google.com/android/answer/17588095?hl=en).
